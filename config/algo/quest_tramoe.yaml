@@ -1,0 +1,38 @@
+defaults:
+  - quest
+  - _self_
+
+# QueST with Tra-MoE-style trajectory conditioning (GT+noise in training, predicted at inference).
+name: quest_tramoe
+
+dataset:
+  traj_source: tracks
+  traj_obs_key: null
+  traj_tracks_keys: [tracks/agentview]
+  traj_num_points: 32
+  traj_sampling: grid
+  traj_downsample: ${algo.downsample_factor}
+
+policy:
+  traj_encoder:
+    _target_: quest.algos.quest_modules.traj_encoder.TrajectoryEncoder
+    traj_dim: ${eval:'${algo.dataset.traj_num_points} * 2'}
+    embed_dim: ${algo.embed_dim}
+    hidden_dim: ${algo.embed_dim}
+    num_layers: 2
+    dropout: 0.1
+    use_positional_encoding: true
+  traj_predictor:
+    _target_: quest.algos.quest_modules.traj_predictor.TrajectoryMLPPredictor
+    embed_dim: ${algo.embed_dim}
+    traj_len: ${eval:'${algo.skill_block_size} // ${algo.downsample_factor}'}
+    traj_dim: ${eval:'${algo.dataset.traj_num_points} * 2'}
+    traj_num_points: ${algo.dataset.traj_num_points}
+    point_dim: 2
+    hidden_dim: 512
+    num_layers: 3
+    dropout: 0.1
+    predict_delta: false
+  traj_noise_std: 0.01
+  traj_loss_scale: 1.0
+  traj_pred_in_train_prob: 0.0
