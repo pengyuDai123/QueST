@@ -1,0 +1,38 @@
+绝对位置编码（Absolute Positional Encoding）的崩溃
+你目前使用的是 PositionalEncoding1D（正弦/余弦绝对位置编码）。
+训练时：Transformer 学到的是：“我看到位置 ID 为 5 的图片，我要输出位置 ID 为 5 的动作”。
+推理时：Transformer 看到位置ID为5 的图片，但它被要求输出位置 ID 为 9 的动作（因为图片老了4帧）。这种**位置 ID 的相对漂移（Shift）**超出了它在训练时的认知，导致 Attention 分布混乱，从而引发动作失控（Jitter/Catastrophic Failure）。
+DTR (RoPE) 的绝妙解法
+RoPE（旋转位置编码）的数学性质决定了：Attention Score 只与 Query 和 Key 的相对距离 (m−n)有关，与绝对绝对位置无关。
+如果你告诉模型：“这张图片Key打的戳是t=5，你现在生成动作的 Query的戳是 t=9”。模型算出来的相对距离是4。
+只要在训练时，模型见过“看 4 步前的旧图生成动作”的场景，它就能完美应对真机上的视觉延迟。它理解了图片的“陈旧度（Staleness）”。
+
+方案二：引入真实的 RoPE (Rotary Position Embedding)
+这是 AR-VLA 论文的标准做法，也是目前大语言模型（如 Llama, Qwen）的标配。
+思路：去掉 PositionalEncoding1D。在 SkillGPTMoEDecoderLayer 计算 Self-Attention 和 Cross-Attention 的 Query 和 Key 之前，应用 RoPE 旋转。
+code
+Python
+# 伪代码思路
+from torchtune.modules import RotaryPositionalEmbeddings # 或者自己实现
+
+class SkillGPTMoEDecoderLayer(nn.Module):
+    def __init__(self, ...):
+        # ...
+        self.rope = RotaryPositionalEmbeddings(dim=d_model // nhead)
+
+    def forward(self, tgt, memory, tgt_pos_ids, memory_pos_ids):
+        # tgt_pos_ids: 动作的绝对时间戳 [B, T_act] -> [t, t+1, t+2]
+        # memory_pos_ids: 图片的拍摄时间戳 [B, T_ctx] -> [t-10, t-5, t]
+        
+        # 1. 投影得到 Q, K, V
+        q_act, k_act, v_act = ... # 从 tgt
+        k_mem, v_mem = ...        # 从 memory
+        
+        # 2. 应用 RoPE 旋转
+        # 注意：RoPE 是根据传入的 pos_ids 来决定旋转角度的
+        q_act = self.rope(q_act, tgt_pos_ids)
+        k_act = self.rope(k_act, tgt_pos_ids)
+        k_mem = self.rope(k_mem, memory_pos_ids)
+        
+        # 3. 后续正常的 Attention 计算
+        # 此时 Attention(q_act, k_mem) 天然就只受 (tgt_pos_ids - memory_pos_ids) 的影响了

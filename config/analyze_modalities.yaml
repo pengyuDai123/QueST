@@ -1,0 +1,58 @@
+defaults:
+  - task: metaworld_ml45
+  - algo: quest
+  - _self_
+
+analysis:
+  max_batches: 100
+  sampling: greedy
+  use_tqdm: true
+
+training:
+  load_obs: true
+  n_epochs: 1
+
+rollout:
+  rollouts_per_env: 1
+  num_parallel_envs: 1
+  max_episode_length: 600
+
+analysis_dataloader:
+  _target_: torch.utils.data.DataLoader
+  batch_size: 64
+  shuffle: false
+  num_workers: 4
+  persistent_workers: false
+  pin_memory: true
+  multiprocessing_context: fork
+
+exp_name: debug
+variant_name: null
+seed: 10000
+device: cuda:0
+stage: 1
+output_prefix: ./experiments
+data_prefix: ./data
+make_unique_experiment_dir: false
+
+checkpoint_path: null
+
+modality_ablation:
+  enabled: true
+  runs:
+    full:
+      image_modalities: []
+      lowdim_modalities: []
+      ablate_task: false
+    no_vision:
+      image_modalities: [all]
+      lowdim_modalities: []
+      ablate_task: false
+    no_state:
+      image_modalities: []
+      lowdim_modalities: [all]
+      ablate_task: false
+    no_task:
+      image_modalities: []
+      lowdim_modalities: []
+      ablate_task: true

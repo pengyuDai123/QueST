@@ -1,4 +1,5 @@
 import numpy as np
+import inspect
 from torch import nn
 import torch
 from torch.nn import functional as F
@@ -55,8 +56,21 @@ class SkillVAE(nn.Module):
                  fsq_level,
                  codebook_dim,
                  codebook_size,
+                 **deprecated_quantizer_kwargs,
                  ):
         super().__init__()
+        if deprecated_quantizer_kwargs:
+            allowed_legacy_keys = {
+                "fsp_act_name",
+                "fsp_vector_norm",
+                "fsp_eta",
+                "fsp_quantize_rate",
+                "fsp_need_inv_act",
+                "fsp_projection_has_bias",
+            }
+            unknown_keys = sorted(set(deprecated_quantizer_kwargs) - allowed_legacy_keys)
+            if unknown_keys:
+                raise TypeError(f"Unexpected SkillVAE kwargs: {unknown_keys}")
         self.encoder_dim = encoder_dim
         self.decoder_dim = decoder_dim
         self.skill_block_size = skill_block_size
@@ -64,6 +78,8 @@ class SkillVAE(nn.Module):
         self.use_causal_decoder = use_causal_decoder
         self.vq_type = vq_type
         self.fsq_level = fsq_level
+        self.quantizer_levels = None
+        self.codebook_size = int(codebook_size)
 
         assert int(np.log2(downsample_factor)) == np.log2(downsample_factor), 'downsample_factor must be a power of 2'
         strides = [2] * int(np.log2(downsample_factor)) + [1]
@@ -74,12 +90,16 @@ class SkillVAE(nn.Module):
 
         if vq_type == 'vq':
             self.vq = VectorQuantize(dim=encoder_dim, codebook_dim=codebook_dim, codebook_size=codebook_size)
+            self.codebook_size = int(self.vq.codebook_size)
         elif vq_type == 'fsq':
             if fsq_level is None:
                 fsq_level = get_fsq_level(codebook_size)
+            self.quantizer_levels = [int(v) for v in fsq_level]
+            self.fsq_level = self.quantizer_levels
             self.vq = FSQ(dim=encoder_dim, levels=fsq_level)
+            self.codebook_size = int(self.vq.codebook_size)
         else:
-            raise NotImplementedError('Unknown vq_type')
+            raise NotImplementedError(f"Unsupported vq_type `{vq_type}`. Supported: `vq`, `fsq`.")
         self.action_proj = nn.Linear(action_dim, encoder_dim)
         self.action_head = nn.Linear(decoder_dim, action_dim)
         self.conv_block = ResidualTemporalBlock(
@@ -106,6 +126,14 @@ class SkillVAE(nn.Module):
         self.decoder = nn.TransformerDecoder(decoder_layer, num_layers=decoder_layers)
         self.add_positional_emb = Summer(PositionalEncoding1D(encoder_dim))
         self.fixed_positional_emb = PositionalEncoding1D(decoder_dim)
+
+    @staticmethod
+    def _encoder_supports_is_causal(encoder):
+        return "is_causal" in inspect.signature(encoder.forward).parameters
+
+    @staticmethod
+    def _decoder_supports_tgt_is_causal(decoder):
+        return "tgt_is_causal" in inspect.signature(decoder.forward).parameters
     
     def encode(self, act, obs_emb=None):
         x = self.action_proj(act)
@@ -118,7 +146,10 @@ class SkillVAE(nn.Module):
 
         if self.use_causal_encoder:
             mask = nn.Transformer.generate_square_subsequent_mask(x.size(1), device=x.device)
-            x = self.encoder(x, mask=mask, is_causal=True)
+            if self._encoder_supports_is_causal(self.encoder):
+                x = self.encoder(x, mask=mask, is_causal=True)
+            else:
+                x = self.encoder(x, mask=mask)
         else:
             x = self.encoder(x)
 
@@ -144,7 +175,10 @@ class SkillVAE(nn.Module):
             codes = torch.cat([obs_emb, codes], dim=1)
         if self.use_causal_decoder:
             mask = nn.Transformer.generate_square_subsequent_mask(x.size(1), device=x.device)
-            x = self.decoder(x, codes, tgt_mask=mask, tgt_is_causal=True)
+            if self._decoder_supports_tgt_is_causal(self.decoder):
+                x = self.decoder(x, codes, tgt_mask=mask, tgt_is_causal=True)
+            else:
+                x = self.decoder(x, codes, tgt_mask=mask)
         else:
             x = self.decoder(x, codes)
         x = self.action_head(x)
@@ -168,6 +202,26 @@ class SkillVAE(nn.Module):
             codes = self.vq.get_output_from_indices(indices)
         x = self.decode(codes)
         return x
+
+    def indices_to_level_indices(self, indices):
+        if hasattr(self.vq, 'indices_to_level_indices'):
+            return self.vq.indices_to_level_indices(indices)
+        if indices.ndim == 2:
+            return indices.unsqueeze(-1)
+        return indices
+
+    def level_indices_to_indices(self, level_indices):
+        if hasattr(self.vq, 'level_indices_to_indices'):
+            return self.vq.level_indices_to_indices(level_indices)
+        if self.quantizer_levels is None:
+            raise NotImplementedError("level_indices_to_indices requires FSQ-style quantizer levels.")
+        levels = torch.tensor(self.quantizer_levels, device=level_indices.device, dtype=torch.long)
+        basis = torch.cumprod(
+            torch.tensor([1] + self.quantizer_levels[:-1], device=level_indices.device, dtype=torch.long),
+            dim=0,
+        )
+        packed = (level_indices.long() % levels) * basis
+        return packed.sum(dim=-1).long()
 
     @property
     def device(self):

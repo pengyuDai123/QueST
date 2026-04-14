@@ -1,0 +1,15 @@
+defaults:
+  - quest
+  - _self_
+
+name: quest_levelwise_best
+
+policy:
+  policy_prior:
+    prediction_mode: level
+
+level_ordinal_loss_weight: 0.1
+level_neighbor_smoothing: 0.0
+level_soft_target_sigma: 0.0
+level_soft_target_weight: 1.0
+level_contrastive_weight: 0.0

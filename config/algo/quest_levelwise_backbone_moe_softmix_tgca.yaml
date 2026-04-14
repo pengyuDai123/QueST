@@ -1,0 +1,33 @@
+defaults:
+  - quest_levelwise_backbone_moe_mainline
+  - _self_
+
+name: quest_levelwise_backbone_moe_softmix_tgca
+
+policy:
+  generation:
+    adaptive_decoding:
+      enabled: true
+      entropy_threshold: 0.8
+      soft_top_n: 4
+      soft_top_p: 0.9
+      candidate_strategy: topk
+      levelwise_feedback_mode: packed
+      hybrid_alpha: 0.5
+      anchor_scale: 0.0
+      persistence_window: 0
+      delayed_commitment: false
+      boundary_only: true
+      trigger_only: false
+  policy_prior:
+    learnable_tgca:
+      enabled: true
+      num_layers: 2
+      hidden_dim: ${algo.embed_dim}
+      dropout: 0.0
+      early_window: 5
+      use_time: true
+      use_state_summary: true
+      use_visual_summary: true
+      use_task_summary: true
+      use_obs_summary: false

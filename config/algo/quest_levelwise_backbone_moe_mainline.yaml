@@ -1,0 +1,30 @@
+defaults:
+  - quest_levelwise_best
+  - _self_
+
+name: quest_levelwise_backbone_moe_mainline
+
+policy:
+  generation:
+    adaptive_decoding:
+      enabled: true
+      entropy_threshold: 0.0
+      soft_top_n: 2
+      soft_top_p: 0.9
+      candidate_strategy: topk
+      levelwise_feedback_mode: packed
+      hybrid_alpha: 0.5
+      anchor_scale: 0.0
+      persistence_window: 0
+      delayed_commitment: false
+      boundary_only: true
+      trigger_only: false
+  policy_prior:
+    head_type: linear
+    backbone_moe_num_layers: 2
+    backbone_moe_variant: topk
+    backbone_moe_num_experts: 4
+    backbone_moe_top_k: 2
+    backbone_moe_router_conditioning: none
+    router_load_balance_weight: 0.1
+    router_z_loss_weight: 0.001

@@ -32,9 +32,3 @@ dataset:
   lowdim_obs_seq_len: ${algo.skill_block_size}
   load_next_obs: false
   dataset_keys: [actions]
-  traj_source: obs
-  traj_obs_key: null
-  traj_tracks_keys: null
-  traj_num_points: null
-  traj_sampling: uniform
-  traj_downsample: 1

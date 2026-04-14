@@ -42,12 +42,6 @@ dataset:
   shape_meta: ${task.shape_meta}
   load_obs: ${training.load_obs}
   task_embedding_format: ${task.task_embedding_format}
-  traj_obs_key: ${algo.dataset.traj_obs_key}
-  traj_downsample: ${algo.dataset.traj_downsample}
-  traj_source: ${algo.dataset.traj_source}
-  traj_tracks_keys: ${algo.dataset.traj_tracks_keys}
-  traj_num_points: ${algo.dataset.traj_num_points}
-  traj_sampling: ${algo.dataset.traj_sampling}
   n_demos: ${task.demos_per_env}
 
 env_factory:
@@ -71,6 +65,11 @@ env_runner:
   fps: 24
   debug: false
   task_embedding_format: ${task.task_embedding_format}
+  use_init_state_obs: false
+  init_wait_steps: 10
+  init_wait_action: [0, 0, 0, 0, 0, 0, -1]
+  metric_rollouts_per_env: 50
+  rollout_selection: topk
 
 obs_key_mapping:
   agentview_rgb: agentview_image

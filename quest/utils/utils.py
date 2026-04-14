@@ -9,6 +9,104 @@ import torch
 import torch.nn as nn
 import warnings
 from natsort import natsorted
+from omegaconf import OmegaConf
+
+
+def _generation_cfg_to_dict(generation_cfg):
+    if generation_cfg is None:
+        return {}
+    if isinstance(generation_cfg, dict):
+        return copy.deepcopy(generation_cfg)
+    return OmegaConf.to_container(generation_cfg, resolve=True)
+
+
+def normalize_generation_config(generation_cfg):
+    cfg = _generation_cfg_to_dict(generation_cfg)
+    if not cfg:
+        return {}
+
+    adaptive_cfg = dict(cfg.get("adaptive_decoding", {}) or {})
+    legacy_adaptive_keys = {
+        "adaptive_enabled": "enabled",
+        "entropy_threshold": "entropy_threshold",
+        "soft_top_n": "soft_top_n",
+        "soft_top_p": "soft_top_p",
+        "dynamic_entropy_enabled": "dynamic_entropy_enabled",
+        "dynamic_entropy_low_threshold": "dynamic_entropy_low_threshold",
+        "dynamic_entropy_high_threshold": "dynamic_entropy_high_threshold",
+        "dynamic_entropy_mid_top_n": "dynamic_entropy_mid_top_n",
+        "dynamic_entropy_high_top_n": "dynamic_entropy_high_top_n",
+        "candidate_strategy": "candidate_strategy",
+        "levelwise_feedback_mode": "levelwise_feedback_mode",
+        "hybrid_alpha": "hybrid_alpha",
+        "anchor_scale": "anchor_scale",
+        "persistence_window": "persistence_window",
+        "delayed_commitment": "delayed_commitment",
+        "boundary_only": "boundary_only",
+        "trigger_only": "trigger_only",
+    }
+    for legacy_key, adaptive_key in legacy_adaptive_keys.items():
+        if legacy_key in cfg:
+            adaptive_cfg[adaptive_key] = cfg[legacy_key]
+    if adaptive_cfg:
+        cfg["adaptive_decoding"] = adaptive_cfg
+
+    tgca_cfg = dict(cfg.get("tgca", {}) or {})
+    legacy_tgca_keys = {
+        "tgca_enabled": "enabled",
+        "tgca_alpha": "alpha",
+        "tgca_obs_mix": "obs_mix",
+        "tgca_time_decay": "time_decay",
+        "tgca_early_window": "early_window",
+        "tgca_use_time": "use_time",
+        "tgca_use_state_summary": "use_state_summary",
+        "tgca_use_visual_summary": "use_visual_summary",
+        "tgca_use_task_token": "use_task_token",
+        "tgca_use_obs_summary": "use_obs_summary",
+        "tgca_state_scale": "state_scale",
+        "tgca_task_scale": "task_scale",
+        "tgca_visual_scale": "visual_scale",
+    }
+    for legacy_key, tgca_key in legacy_tgca_keys.items():
+        if legacy_key in cfg:
+            tgca_cfg[tgca_key] = cfg[legacy_key]
+    if tgca_cfg:
+        cfg["tgca"] = tgca_cfg
+
+    return cfg
+
+
+def apply_generation_settings(prior, generation_cfg):
+    cfg = normalize_generation_config(generation_cfg)
+    if not cfg or prior is None:
+        return
+
+    sampling_mode = cfg.get("sampling_mode", None)
+    top_p = cfg.get("top_p", None)
+    if hasattr(prior, "configure_sampling"):
+        prior.configure_sampling(sampling_mode=sampling_mode, top_p=top_p)
+
+    temperature = cfg.get("temperature", None)
+    if temperature is not None and hasattr(prior, "temperature"):
+        prior.temperature = float(temperature)
+
+    adaptive_cfg = cfg.get("adaptive_decoding", None)
+    if adaptive_cfg is not None and hasattr(prior, "configure_adaptive_decoding"):
+        adaptive_cfg = dict(adaptive_cfg)
+        enabled = bool(adaptive_cfg.pop("enabled", False))
+        if enabled:
+            prior.configure_adaptive_decoding(enabled=True, **adaptive_cfg)
+        elif hasattr(prior, "disable_adaptive_decoding"):
+            prior.disable_adaptive_decoding()
+
+    tgca_cfg = cfg.get("tgca", None)
+    if tgca_cfg is not None and hasattr(prior, "configure_tgca"):
+        tgca_cfg = dict(tgca_cfg)
+        enabled = bool(tgca_cfg.pop("enabled", False))
+        if enabled:
+            prior.configure_tgca(enabled=True, **tgca_cfg)
+        elif hasattr(prior, "disable_tgca"):
+            prior.disable_tgca()
 
 def get_experiment_dir(cfg, evaluate=False, allow_overlap=False):
     # if eval_flag:
@@ -129,7 +227,16 @@ def save_state(state_dict, path):
     torch.save(save_dict, path)
 
 def load_state(path):
-    return torch.load(path)
+    return torch.load(path, map_location="cpu")
+
+
+def merge_policy_config_with_checkpoint(cfg, state_dict):
+    if "config" not in state_dict:
+        return copy.deepcopy(cfg.algo.policy)
+
+    saved_policy_cfg = OmegaConf.create(state_dict["config"]["algo"]["policy"])
+    current_policy_cfg = OmegaConf.create(OmegaConf.to_container(cfg.algo.policy, resolve=True))
+    return OmegaConf.merge(current_policy_cfg, saved_policy_cfg)
 
 def torch_save_model(model, optimizer, scheduler, model_path, cfg=None):
     torch.save(
@@ -143,5 +250,5 @@ def torch_save_model(model, optimizer, scheduler, model_path, cfg=None):
     )
 
 def torch_load_model(model_path):
-    checkpoint = torch.load(model_path)
+    checkpoint = torch.load(model_path, map_location="cpu")
     return checkpoint["model_state_dict"], checkpoint["optimizer_state_dict"], checkpoint["scheduler_state_dict"], checkpoint["cfg"]

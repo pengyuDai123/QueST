@@ -33,10 +33,16 @@ training:
   grad_clip: 100.
   save_interval: 10
   log_interval: 100
+  progress_log_interval: 50
   use_amp: false
   use_tqdm: true
   do_profile: false
   save_all_checkpoints: false
+  only_train_learnable_tgca: false
+  only_train_action_refiner: false
+  only_train_tgca_and_action_refiner: false
+  freeze_learnable_tgca: false
+  train_decoder_last_n_layers: 0
   auto_continue: false # if true, it will automatically continue from the end of stage n training for stage n+1 training
   load_obs: true
   cut: 0
@@ -61,5 +67,3 @@ logging:
   project: quest # TODO: change this to your wandb project name
   resume: true
   save_code: true
-
-

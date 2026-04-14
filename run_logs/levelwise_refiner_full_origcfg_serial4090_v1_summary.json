@@ -1,0 +1,94 @@
+{
+  "checkpoint_path": "/home/robot/QueST/experiments/libero/LIBERO_OBJECT/quest_tramoe/levelwise_refiner_full_origcfg_serial4090_v1/cotracker_agentview_hi/0/stage_1/multitask_model_epoch_0100.pth",
+  "rollout": {
+    "overall_success_rate": 0.926,
+    "overall_average_reward": 0.926,
+    "environments_solved": 10
+  },
+  "rollout_success_rate": {
+    "pick_up_the_alphabet_soup_and_place_it_in_the_basket": 0.9,
+    "pick_up_the_cream_cheese_and_place_it_in_the_basket": 0.98,
+    "pick_up_the_salad_dressing_and_place_it_in_the_basket": 0.96,
+    "pick_up_the_bbq_sauce_and_place_it_in_the_basket": 0.9,
+    "pick_up_the_ketchup_and_place_it_in_the_basket": 0.82,
+    "pick_up_the_tomato_sauce_and_place_it_in_the_basket": 0.96,
+    "pick_up_the_butter_and_place_it_in_the_basket": 0.98,
+    "pick_up_the_milk_and_place_it_in_the_basket": 1.0,
+    "pick_up_the_chocolate_pudding_and_place_it_in_the_basket": 0.96,
+    "pick_up_the_orange_juice_and_place_it_in_the_basket": 0.8
+  },
+  "rollout_average_reward": {
+    "pick_up_the_alphabet_soup_and_place_it_in_the_basket": 0.9,
+    "pick_up_the_cream_cheese_and_place_it_in_the_basket": 0.98,
+    "pick_up_the_salad_dressing_and_place_it_in_the_basket": 0.96,
+    "pick_up_the_bbq_sauce_and_place_it_in_the_basket": 0.9,
+    "pick_up_the_ketchup_and_place_it_in_the_basket": 0.82,
+    "pick_up_the_tomato_sauce_and_place_it_in_the_basket": 0.96,
+    "pick_up_the_butter_and_place_it_in_the_basket": 0.98,
+    "pick_up_the_milk_and_place_it_in_the_basket": 1.0,
+    "pick_up_the_chocolate_pudding_and_place_it_in_the_basket": 0.96,
+    "pick_up_the_orange_juice_and_place_it_in_the_basket": 0.8
+  },
+  "per_env_details": {
+    "pick_up_the_alphabet_soup_and_place_it_in_the_basket": {
+      "success_rate": 0.9,
+      "average_reward": 0.9,
+      "num_rollouts": 50,
+      "any_success": true
+    },
+    "pick_up_the_cream_cheese_and_place_it_in_the_basket": {
+      "success_rate": 0.98,
+      "average_reward": 0.98,
+      "num_rollouts": 50,
+      "any_success": true
+    },
+    "pick_up_the_salad_dressing_and_place_it_in_the_basket": {
+      "success_rate": 0.96,
+      "average_reward": 0.96,
+      "num_rollouts": 50,
+      "any_success": true
+    },
+    "pick_up_the_bbq_sauce_and_place_it_in_the_basket": {
+      "success_rate": 0.9,
+      "average_reward": 0.9,
+      "num_rollouts": 50,
+      "any_success": true
+    },
+    "pick_up_the_ketchup_and_place_it_in_the_basket": {
+      "success_rate": 0.82,
+      "average_reward": 0.82,
+      "num_rollouts": 50,
+      "any_success": true
+    },
+    "pick_up_the_tomato_sauce_and_place_it_in_the_basket": {
+      "success_rate": 0.96,
+      "average_reward": 0.96,
+      "num_rollouts": 50,
+      "any_success": true
+    },
+    "pick_up_the_butter_and_place_it_in_the_basket": {
+      "success_rate": 0.98,
+      "average_reward": 0.98,
+      "num_rollouts": 50,
+      "any_success": true
+    },
+    "pick_up_the_milk_and_place_it_in_the_basket": {
+      "success_rate": 1.0,
+      "average_reward": 1.0,
+      "num_rollouts": 50,
+      "any_success": true
+    },
+    "pick_up_the_chocolate_pudding_and_place_it_in_the_basket": {
+      "success_rate": 0.96,
+      "average_reward": 0.96,
+      "num_rollouts": 50,
+      "any_success": true
+    },
+    "pick_up_the_orange_juice_and_place_it_in_the_basket": {
+      "success_rate": 0.8,
+      "average_reward": 0.8,
+      "num_rollouts": 50,
+      "any_success": true
+    }
+  }
+}

@@ -4,6 +4,42 @@ defaults:
 
 policy:
   _target_: quest.algos.quest.QueST
+  generation:
+    sampling_mode: null
+    top_p: null
+    temperature: null
+    adaptive_decoding:
+      enabled: false
+      entropy_threshold: null
+      soft_top_n: 4
+      soft_top_p: 0.9
+      dynamic_entropy_enabled: false
+      dynamic_entropy_low_threshold: 0.0
+      dynamic_entropy_high_threshold: 0.0
+      dynamic_entropy_mid_top_n: 2
+      dynamic_entropy_high_top_n: 4
+      candidate_strategy: topk
+      levelwise_feedback_mode: packed
+      hybrid_alpha: 0.5
+      anchor_scale: 0.0
+      persistence_window: 0
+      delayed_commitment: false
+      boundary_only: true
+      trigger_only: false
+    tgca:
+      enabled: false
+      alpha: 0.25
+      obs_mix: 0.7
+      time_decay: 2.0
+      early_window: 4
+      use_time: true
+      use_state_summary: false
+      use_visual_summary: false
+      use_task_token: true
+      use_obs_summary: true
+      state_scale: 1.0
+      task_scale: 1.0
+      visual_scale: 0.3
   autoencoder:
     _target_: quest.algos.quest_modules.skill_vae.SkillVAE
     action_dim: ${task.shape_meta.action_dim}
@@ -28,6 +64,7 @@ policy:
     action_dim: ${task.shape_meta.action_dim}
     start_token: 1000 # should be equal to actual fsq/vq codebook size
     vocab_size: 1000 # should be equal to actual fsq/vq codebook size
+    input_vocab_size: 1000
     block_size: ${eval:'${algo.skill_block_size} // ${algo.downsample_factor}'}
     n_layer: 6
     n_head: 6
@@ -37,10 +74,54 @@ policy:
     beam_size: 5 # value of k for top k sampling
     temperature: 1.0 # temperature for sampling
     device: ${device}
+    prediction_mode: packed # "packed" or "level"
+    levels: null
+    head_type: linear
+    num_experts: 4
+    expert_dropout: 0.0
+    router_temperature: 1.0
+    router_load_balance_weight: 0.0
+    router_z_loss_weight: 0.0
+    shared_basis_rank: 16
+    shared_basis_init_std: 0.02
+    shared_basis_ortho_weight: 0.0
+    shared_basis_scale_weight: 0.0
+    shared_basis_freeze_expert_skeleton: false
+    shared_basis_freeze_base: false
+    backbone_moe_num_layers: 0
+    backbone_moe_variant: topk
+    backbone_moe_num_experts: 4
+    backbone_moe_top_k: 2
+    backbone_moe_router_hidden_dim: null
+    backbone_moe_router_conditioning: none
+    backbone_soft_moe_num_slots: null
+    learnable_tgca:
+      enabled: false
+      num_layers: 2
+      hidden_dim: ${algo.embed_dim}
+      dropout: 0.0
+      early_window: 5
+      use_time: true
+      use_state_summary: true
+      use_visual_summary: true
+      use_task_summary: true
+      use_obs_summary: false
   stage: ${stage}
   loss_fn:
     _target_: torch.nn.L1Loss
   l1_loss_scale: ${algo.l1_loss_scale}
+  action_refiner: null
+  action_refiner_loss_scale: ${algo.action_refiner_loss_scale}
+  task_contrastive_weight: ${algo.task_contrastive_weight}
+  task_contrastive_margin: ${algo.task_contrastive_margin}
+  level_soft_target_sigma: ${algo.level_soft_target_sigma}
+  level_soft_target_weight: ${algo.level_soft_target_weight}
+  level_neighbor_smoothing: ${algo.level_neighbor_smoothing}
+  level_ordinal_loss_weight: ${algo.level_ordinal_loss_weight}
+  level_contrastive_weight: ${algo.level_contrastive_weight}
+  level_contrastive_temperature: ${algo.level_contrastive_temperature}
+  level_contrastive_pos_hamming: ${algo.level_contrastive_pos_hamming}
+  level_contrastive_neg_hamming: ${algo.level_contrastive_neg_hamming}
   action_horizon: ${algo.action_horizon}
   obs_reduction: cat
   device: ${device}
@@ -51,6 +132,17 @@ name: quest
 lr: 0.0001
 weight_decay: 0.0001
 l1_loss_scale: 0 # scale factor used in finetuning stage
+action_refiner_loss_scale: 0.0
+task_contrastive_weight: 0.0
+task_contrastive_margin: 0.0
+level_soft_target_sigma: 0.0
+level_soft_target_weight: 1.0
+level_neighbor_smoothing: 0.0
+level_ordinal_loss_weight: 0.0
+level_contrastive_weight: 0.0
+level_contrastive_temperature: 0.1
+level_contrastive_pos_hamming: 1
+level_contrastive_neg_hamming: 3
 
 embed_dim: 384 # stage 2 transformer hidden dim
 lowdim_embed_dim: 128 # each lowdim obs modality is embedded to this dim

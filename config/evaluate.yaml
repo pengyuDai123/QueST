@@ -30,3 +30,54 @@ make_unique_experiment_dir: false
 
 checkpoint_path: null
 
+generation:
+  sampling_mode: null
+  top_p: null
+  temperature: null
+  adaptive_decoding:
+    enabled: false
+    entropy_threshold: null
+    soft_top_n: 4
+    soft_top_p: 0.9
+    candidate_strategy: topk
+    levelwise_feedback_mode: packed
+    hybrid_alpha: 0.5
+    anchor_scale: 0.0
+    persistence_window: 0
+    delayed_commitment: false
+    boundary_only: true
+    trigger_only: false
+  tgca:
+    enabled: false
+    alpha: 0.25
+    obs_mix: 0.7
+    time_decay: 2.0
+    early_window: 4
+    use_time: true
+    use_state_summary: false
+    use_visual_summary: false
+    use_task_token: true
+    use_obs_summary: true
+    state_scale: 1.0
+    task_scale: 1.0
+    visual_scale: 0.3
+
+modality_ablation:
+  enabled: false
+  runs:
+    full:
+      image_modalities: []
+      lowdim_modalities: []
+      ablate_task: false
+    no_vision:
+      image_modalities: [all]
+      lowdim_modalities: []
+      ablate_task: false
+    no_state:
+      image_modalities: []
+      lowdim_modalities: [all]
+      ablate_task: false
+    no_task:
+      image_modalities: []
+      lowdim_modalities: []
+      ablate_task: true

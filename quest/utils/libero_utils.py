@@ -23,14 +23,17 @@ from transformers import AutoModel, AutoTokenizer, logging
 from hydra.utils import to_absolute_path
 import time
 from libero.libero import get_libero_path
-from libero.libero.envs import OffScreenRenderEnv, SubprocVectorEnv, DummyVectorEnv
-from libero.libero.utils.time_utils import Timer
+try:
+    from libero.libero.envs import OffScreenRenderEnv, SubprocVectorEnv, DummyVectorEnv
+except ModuleNotFoundError:
+    OffScreenRenderEnv = None
+    SubprocVectorEnv = None
+    DummyVectorEnv = None
 import multiprocessing
 import math
 import matplotlib.pyplot as plt
-import robosuite.utils.transform_utils as T
 import h5py
-from gymnasium.vector.utils import batch_space
+from gymnasium.vector.utils import batch_space, concatenate
 from tqdm import trange
 np.set_printoptions(suppress=True)
 
@@ -39,6 +42,11 @@ class LiberoVectorWrapper(gymnasium.Env):
     def __init__(self,
                  env_factory,
                  env_num):
+        if DummyVectorEnv is None or SubprocVectorEnv is None:
+            raise ModuleNotFoundError(
+                "LIBERO environment dependencies are unavailable. "
+                "Install robosuite/LIBERO runtime dependencies to run environment rollouts."
+            )
         env_creation, count = False, 0
         while not env_creation and count < 5:
             try:
@@ -57,10 +65,13 @@ class LiberoVectorWrapper(gymnasium.Env):
         self.action_space = batch_space(self._env.action_space[0], env_num)
         self.observation_space = batch_space(self._env.observation_space[0], env_num)
 
-    def reset(self, init_states, *args, **kwargs):
+    def reset(self, init_states, use_init_state_obs=False, *args, **kwargs):
         obs, info = self._env.reset(*args, **kwargs)
+        if use_init_state_obs:
+            obs = self._env.set_init_state(init_states)
+        else:
+            self._env.set_init_state(init_states)
         obs = self.process_obs(obs)
-        self._env.set_init_state(init_states)
         return obs, info
     
     def step(self, *args, **kwargs):
@@ -84,7 +95,17 @@ class LiberoVectorWrapper(gymnasium.Env):
 
 class LiberoFrameStack(FrameStackObservationFixed):
     def set_init_state(self, *args, **kwargs):
-        return self.env.set_init_state(*args, **kwargs)
+        obs = self.env.set_init_state(*args, **kwargs)
+        if self.padding_type == "reset":
+            self.padding_value = obs
+        self.obs_queue.clear()
+        for _ in range(self.stack_size - 1):
+            self.obs_queue.append(self.padding_value)
+        self.obs_queue.append(obs)
+        updated_obs = copy.deepcopy(
+            concatenate(self.env.observation_space, self.obs_queue, self.stacked_obs)
+        )
+        return updated_obs
 
 
 class LiberoWrapper(gymnasium.Env):
@@ -97,6 +118,11 @@ class LiberoWrapper(gymnasium.Env):
                  img_width=128,
                  cameras=('agentview', 'robot0_eye_in_hand'),
                  device="cuda",):
+        if OffScreenRenderEnv is None:
+            raise ModuleNotFoundError(
+                "LIBERO environment dependencies are unavailable. "
+                "Install robosuite/LIBERO runtime dependencies to create LiberoWrapper."
+            )
         self.img_width = img_width
         self.img_height = img_height
         obs_meta = shape_meta['observation']
@@ -153,7 +179,8 @@ class LiberoWrapper(gymnasium.Env):
         return obs, reward, terminated, truncated, info
     
     def set_init_state(self, *args, **kwargs):
-        self.env.set_init_state(*args, **kwargs)
+        raw_obs = self.env.set_init_state(*args, **kwargs)
+        return self.make_obs(raw_obs)
 
     def make_obs(self, raw_obs):
         obs = {}
@@ -182,12 +209,6 @@ def build_dataset(data_prefix,
                   obs_seq_len=1, 
                   load_obs=True,
                   task_embedding_format="clip",
-                  traj_obs_key=None,
-                  traj_downsample=1,
-                  traj_source="obs",
-                  traj_tracks_keys=None,
-                  traj_num_points=None,
-                  traj_sampling="uniform",
                   ):
     benchmark = get_benchmark(benchmark_name)()
     n_tasks = benchmark.n_tasks
@@ -207,9 +228,6 @@ def build_dataset(data_prefix,
     # breakpoint()
     ObsUtils.initialize_obs_utils_with_obs_specs({"obs": obs_modality})
     for i in trange(n_tasks):
-        use_traj_source = traj_source if load_obs else "obs"
-        use_traj_obs_key = traj_obs_key if load_obs else None
-        use_traj_tracks_keys = traj_tracks_keys if (load_obs and traj_source == "tracks") else None
         task_i_dataset = get_dataset(
             dataset_path=os.path.join(
                 data_prefix, suite_name, benchmark.get_task_demonstration(i)
@@ -221,12 +239,6 @@ def build_dataset(data_prefix,
             load_obs=load_obs,
             few_demos = few_shot_demos_list,
             n_demos=n_demos,
-            traj_obs_key=use_traj_obs_key,
-            traj_downsample=traj_downsample,
-            traj_source=use_traj_source,
-            traj_tracks_keys=use_traj_tracks_keys,
-            traj_num_points=traj_num_points,
-            traj_sampling=traj_sampling,
         )
         task_description = benchmark.get_task(i).language
         descriptions.append(task_description)
@@ -258,12 +270,6 @@ def get_dataset(
     load_obs=True,
     few_demos=None,
     n_demos=None,
-    traj_obs_key=None,
-    traj_downsample=1,
-    traj_source="obs",
-    traj_tracks_keys=None,
-    traj_num_points=None,
-    traj_sampling="uniform",
     ):
     all_obs_keys = []
     for modality_name, modality_list in obs_modality.items():
@@ -285,12 +291,6 @@ def get_dataset(
         frame_stack=frame_stack,
         seq_length=seq_len,  # length-10 temporal sequences
         obs_seq_length=obs_seq_len,
-        traj_obs_key=traj_obs_key,
-        traj_downsample=traj_downsample,
-        traj_source=traj_source,
-        traj_tracks_keys=traj_tracks_keys,
-        traj_num_points=traj_num_points,
-        traj_sampling=traj_sampling,
         pad_frame_stack=True,
         pad_seq_length=True,  # pad last obs per trajectory to ensure all sequences are sampled
         get_pad_mask=False,
@@ -358,8 +358,9 @@ def get_task_embs(task_embedding_format, descriptions):
         )
         task_embs = model(**tokens)["last_hidden_state"].detach()[:, -1]
     elif task_embedding_format == "clip":
-        tz = AutoTokenizer.from_pretrained("openai/clip-vit-base-patch32", clean_up_tokenization_spaces=True)
-        model = AutoModel.from_pretrained("openai/clip-vit-base-patch32")
+        clip_path = os.environ.get("QUEST_CLIP_MODEL_PATH", "openai/clip-vit-base-patch32")
+        tz = AutoTokenizer.from_pretrained(clip_path, clean_up_tokenization_spaces=True)
+        model = AutoModel.from_pretrained(clip_path)
         tokens = tz(
             text=descriptions,  # the sentence to be encoded
             add_special_tokens=True,  # Add [CLS] and [SEP]
@@ -382,4 +383,18 @@ def get_task_embs(task_embedding_format, descriptions):
             return_tensors="pt",  # ask the function to return PyTorch tensors
         )
         task_embs = model(**tokens)["pooler_output"].detach()
+    target_dim = os.environ.get("QUEST_TASK_EMB_PAD_TO_DIM")
+    if target_dim is not None:
+        target_dim = int(target_dim)
+        current_dim = int(task_embs.shape[-1])
+        if current_dim < target_dim:
+            pad = torch.zeros(
+                *task_embs.shape[:-1],
+                target_dim - current_dim,
+                dtype=task_embs.dtype,
+                device=task_embs.device,
+            )
+            task_embs = torch.cat([task_embs, pad], dim=-1)
+        elif current_dim > target_dim:
+            task_embs = task_embs[..., :target_dim]
     return task_embs

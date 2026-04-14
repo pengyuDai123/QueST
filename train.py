@@ -1,5 +1,6 @@
 import os
 import time
+import math
 import hydra
 import wandb
 from hydra.utils import instantiate
@@ -18,6 +19,87 @@ import gc
 OmegaConf.register_new_resolver("eval", eval, replace=True)
 os.environ.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
 
+
+def _format_progress_bar(current, total, width=24):
+    total = max(total, 1)
+    ratio = min(max(current / total, 0.0), 1.0)
+    filled = int(math.floor(ratio * width))
+    return f"[{'#' * filled}{'-' * (width - filled)}] {ratio * 100:5.1f}%"
+
+
+def _configure_trainable_parameters(model, cfg):
+    only_tgca = bool(getattr(cfg.training, "only_train_learnable_tgca", False))
+    only_action_refiner = bool(getattr(cfg.training, "only_train_action_refiner", False))
+    only_tgca_and_refiner = bool(getattr(cfg.training, "only_train_tgca_and_action_refiner", False))
+    freeze_tgca = bool(getattr(cfg.training, "freeze_learnable_tgca", False))
+    train_decoder_last_n = int(getattr(cfg.training, "train_decoder_last_n_layers", 0))
+
+    if (
+        not only_tgca
+        and not only_action_refiner
+        and not only_tgca_and_refiner
+        and not freeze_tgca
+        and train_decoder_last_n <= 0
+    ):
+        return
+
+    exclusive_modes = int(only_tgca) + int(only_action_refiner) + int(only_tgca_and_refiner)
+    if exclusive_modes > 1:
+        raise ValueError("Only one of only_train_learnable_tgca / only_train_action_refiner / only_train_tgca_and_action_refiner can be true")
+    if (only_tgca or only_action_refiner or only_tgca_and_refiner) and (freeze_tgca or train_decoder_last_n > 0):
+        raise ValueError("Exclusive module-only training modes cannot be combined with freeze_learnable_tgca/train_decoder_last_n_layers")
+
+    tgca_fragments = ("learnable_tgca_", ".tgca_adapter.")
+    action_refiner_fragments = ("action_refiner.",)
+    trainable_params = 0
+    frozen_params = 0
+    selected_decoder_prefixes = set()
+    if train_decoder_last_n > 0 and hasattr(model, "policy_prior") and hasattr(model.policy_prior, "decoder"):
+        layers = getattr(model.policy_prior.decoder, "layers", None)
+        if layers is not None:
+            num_layers = len(layers)
+            start_idx = max(0, num_layers - train_decoder_last_n)
+            selected_decoder_prefixes = {
+                f"policy_prior.decoder.layers.{idx}." for idx in range(start_idx, num_layers)
+            }
+
+    for name, param in model.named_parameters():
+        is_tgca = any(fragment in name for fragment in tgca_fragments)
+        is_action_refiner = any(fragment in name for fragment in action_refiner_fragments)
+        is_selected_decoder = any(name.startswith(prefix) for prefix in selected_decoder_prefixes)
+
+        if only_tgca:
+            should_train = is_tgca
+        elif only_action_refiner:
+            should_train = is_action_refiner
+        elif only_tgca_and_refiner:
+            should_train = is_tgca or is_action_refiner
+        elif freeze_tgca or train_decoder_last_n > 0:
+            should_train = False
+            if train_decoder_last_n > 0 and is_selected_decoder and not is_tgca:
+                should_train = True
+            elif train_decoder_last_n <= 0 and not is_tgca:
+                should_train = True
+        else:
+            should_train = param.requires_grad
+        param.requires_grad = should_train
+        if should_train:
+            trainable_params += param.numel()
+        else:
+            frozen_params += param.numel()
+
+    if only_tgca:
+        mode = "only_train_learnable_tgca=true"
+    elif only_action_refiner:
+        mode = "only_train_action_refiner=true"
+    elif only_tgca_and_refiner:
+        mode = "only_train_tgca_and_action_refiner=true"
+    elif train_decoder_last_n > 0:
+        mode = f"freeze_learnable_tgca=true | train_decoder_last_n_layers={train_decoder_last_n}"
+    else:
+        mode = "freeze_learnable_tgca=true"
+    print(f"[info] {mode} | trainable_params={trainable_params} | frozen_params={frozen_params}")
+
 @hydra.main(config_path="config", version_base=None)
 def main(cfg):
     device = cfg.device
@@ -30,6 +112,7 @@ def main(cfg):
                         shape_meta=cfg.task.shape_meta)
     model.to(device)
     model.train()
+    _configure_trainable_parameters(model, cfg)
 
     # start training
     optimizers = model.get_optimizers()
@@ -58,7 +141,6 @@ def main(cfg):
         
         # Below line allows loading state dicts with some mismatched parameters
         utils.soft_load_state_dict(model, loaded_state_dict)
-
         # resuming training since we are loading a checkpoint training the same stage
         if cfg.stage == state_dict['stage']:
             if train_cfg.resume_optimizers:
@@ -106,6 +188,9 @@ def main(cfg):
         t0 = time.time()
         model.train()
         training_loss = 0.0
+        total_batches = len(train_dataloader)
+        if train_cfg.cut:
+            total_batches = min(total_batches, train_cfg.cut + 2)
         if train_cfg.do_profile:
             profiler = Profiler()
             profiler.start()
@@ -144,6 +229,28 @@ def main(cfg):
             training_loss += loss.item()
             steps += 1
             logger.update(info, steps)
+
+            batch_idx = idx + 1
+            should_log_progress = (
+                not train_cfg.use_tqdm
+                and train_cfg.progress_log_interval > 0
+                and (
+                    batch_idx == 1
+                    or batch_idx % train_cfg.progress_log_interval == 0
+                    or batch_idx == total_batches
+                )
+            )
+            if should_log_progress:
+                elapsed = time.time() - t0
+                avg_batch_time = elapsed / batch_idx
+                remaining_batches = max(total_batches - batch_idx, 0)
+                eta_minutes = (remaining_batches * avg_batch_time) / 60
+                progress_bar = _format_progress_bar(batch_idx, total_batches)
+                print(
+                    f"[progress] Epoch {epoch:3d} | {progress_bar} "
+                    f"| batch {batch_idx:4d}/{total_batches:4d} "
+                    f"| loss {loss.item():.5f} | eta {eta_minutes:5.2f} min"
+                )
 
             if train_cfg.cut and idx > train_cfg.cut:
                 break

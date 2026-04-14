@@ -1,0 +1,23 @@
+{
+  "baseline_stage1_success_rate": 0.772,
+  "experiments": {
+    "levelwise_prior": {
+      "train_exp_name": "levelwise_prior_full_origcfg_serial4090_v1",
+      "eval_exp_name": "levelwise_prior_full_origcfg_serial4090_v1_eval50",
+      "checkpoint_path": "/home/robot/QueST/experiments/libero/LIBERO_OBJECT/quest_tramoe/levelwise_prior_full_origcfg_serial4090_v1/cotracker_agentview_hi/0/stage_1/multitask_model_epoch_0100.pth",
+      "success_rate": 0.914,
+      "average_reward": 0.914,
+      "environments_solved": 10,
+      "eval_json": "/home/robot/QueST/experiments/evaluate/libero/LIBERO_OBJECT/quest_tramoe/levelwise_prior_full_origcfg_serial4090_v1_eval50/cotracker_agentview_hi/0/stage_1/data.json"
+    },
+    "refiner": {
+      "train_exp_name": "refiner_full_origcfg_serial4090_v1",
+      "eval_exp_name": "refiner_full_origcfg_serial4090_v1_eval50",
+      "checkpoint_path": "/home/robot/QueST/experiments/libero/LIBERO_OBJECT/quest_tramoe/refiner_full_origcfg_serial4090_v1/cotracker_agentview_hi/0/stage_1/multitask_model_epoch_0100.pth",
+      "success_rate": 0.934,
+      "average_reward": 0.934,
+      "environments_solved": 10,
+      "eval_json": "/home/robot/QueST/experiments/evaluate/libero/LIBERO_OBJECT/quest_tramoe/refiner_full_origcfg_serial4090_v1_eval50/cotracker_agentview_hi/0/stage_1/data.json"
+    }
+  }
+}

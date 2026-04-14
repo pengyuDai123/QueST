@@ -10,7 +10,6 @@ import h5py
 import numpy as np
 from copy import deepcopy
 from contextlib import contextmanager
-from collections.abc import Sequence
 
 import torch.utils.data
 
@@ -29,12 +28,6 @@ class SequenceDataset(torch.utils.data.Dataset):
         seq_length=1,
         obs_seq_length=1,
         lowdim_obs_seq_length=None,
-        traj_obs_key=None,
-        traj_downsample=1,
-        traj_source="obs",
-        traj_tracks_keys=None,
-        traj_num_points=None,
-        traj_sampling="uniform",
         pad_frame_stack=True,
         pad_seq_length=True,
         get_pad_mask=False,
@@ -95,30 +88,6 @@ class SequenceDataset(torch.utils.data.Dataset):
             load_next_obs (bool): whether to load next_obs from the dataset
         """
         super(SequenceDataset, self).__init__()
-        assert traj_source in ["obs", "tracks"]
-        assert traj_sampling in ["uniform", "grid"]
-
-        if traj_source == "obs" and traj_obs_key is not None:
-            assert isinstance(traj_obs_key, str) and len(traj_obs_key) > 0
-        if traj_source == "tracks":
-            if traj_tracks_keys is None:
-                traj_tracks_keys = ("tracks/agentview",)
-            if isinstance(traj_tracks_keys, str):
-                traj_tracks_keys = (traj_tracks_keys,)
-            if not isinstance(traj_tracks_keys, Sequence):
-                try:
-                    traj_tracks_keys = list(traj_tracks_keys)
-                except TypeError as exc:
-                    raise AssertionError(
-                        "traj_tracks_keys must be an iterable of dataset keys, "
-                        f"got {type(traj_tracks_keys)}"
-                    ) from exc
-            assert len(traj_tracks_keys) > 0
-            for track_key in traj_tracks_keys:
-                assert isinstance(track_key, str) and len(track_key) > 0
-        assert isinstance(traj_downsample, int) and traj_downsample >= 1
-        if traj_num_points is not None:
-            assert isinstance(traj_num_points, int) and traj_num_points >= 1
         self.hdf5_path = os.path.expanduser(hdf5_path)
         self.hdf5_use_swmr = hdf5_use_swmr
         self.hdf5_normalize_obs = hdf5_normalize_obs
@@ -142,12 +111,6 @@ class SequenceDataset(torch.utils.data.Dataset):
         self.obs_seq_length = obs_seq_length
         assert self.obs_seq_length >= 1
         self.lowdim_obs_seq_length = lowdim_obs_seq_length
-        self.traj_obs_key = traj_obs_key
-        self.traj_downsample = traj_downsample
-        self.traj_source = traj_source
-        self.traj_tracks_keys = tuple(traj_tracks_keys) if traj_tracks_keys is not None else None
-        self.traj_num_points = traj_num_points
-        self.traj_sampling = traj_sampling
 
         self.goal_mode = goal_mode
         if self.goal_mode is not None:
@@ -569,108 +532,7 @@ class SequenceDataset(torch.utils.data.Dataset):
                 goal = ObsUtils.normalize_obs(goal, obs_normalization_stats=self.obs_normalization_stats)
             meta["goal_obs"] = {k: goal[k][0] for k in goal}  # remove sequence dimension for goal
 
-        if self.traj_source == "obs" and self.traj_obs_key is not None:
-            traj_dict = self.get_obs_sequence_from_demo(
-                demo_id,
-                index_in_demo=index_in_demo,
-                keys=(self.traj_obs_key,),
-                num_frames_to_stack=0,
-                seq_length=self.seq_length,
-                prefix="obs",
-            )
-            traj = traj_dict[self.traj_obs_key]
-            if self.traj_downsample > 1:
-                traj = traj[:: self.traj_downsample]
-            meta["traj"] = traj.astype(np.float32)
-        elif self.traj_source == "tracks" and self.traj_tracks_keys is not None:
-            traj_views = []
-            for track_key in self.traj_tracks_keys:
-                traj_dict, _ = self.get_sequence_from_demo(
-                    demo_id,
-                    index_in_demo=index_in_demo,
-                    keys=(track_key,),
-                    num_frames_to_stack=0,
-                    seq_length=self.seq_length,
-                )
-                traj = np.asarray(traj_dict[track_key], dtype=np.float32)
-                traj = self._normalize_tracks_shape(traj)
-                if self.traj_num_points is not None:
-                    traj = self._sample_track_points(traj, self.traj_num_points)
-                traj_views.append(traj)
-            traj = np.concatenate(traj_views, axis=1) if len(traj_views) > 1 else traj_views[0]
-            if self.traj_downsample > 1:
-                traj = traj[:: self.traj_downsample]
-            meta["traj"] = traj.astype(np.float32)
-
         return meta
-
-    def _normalize_tracks_shape(self, tracks):
-        """
-        Normalize tracks to (T, N, Dp).
-        Accepts:
-          - (T, N, Dp)
-          - (N, T, Dp)
-          - (1, T, N, Dp)
-        """
-        if tracks.ndim == 4:
-            if tracks.shape[0] == 1:
-                tracks = tracks[0]
-            else:
-                raise ValueError(f"Unsupported rank-4 tracks shape: {tracks.shape}")
-
-        if tracks.ndim != 3:
-            raise ValueError(f"Expected tracks rank-3, got shape {tracks.shape}")
-
-        if tracks.shape[0] == self.seq_length:
-            return tracks
-        if tracks.shape[1] == self.seq_length:
-            return np.transpose(tracks, (1, 0, 2))
-        raise ValueError(
-            f"Cannot infer track time dimension from shape {tracks.shape} with seq_length={self.seq_length}"
-        )
-
-    def _reference_double_grid(self, num_points):
-        # same layout used in Tra-MoE (double 4x4 grid when num_points=32).
-        n = int(np.sqrt(num_points / 2))
-        if 2 * n * n != num_points:
-            return None
-        grid1 = np.linspace(0.05, 0.85, n, dtype=np.float32)
-        grid2 = np.linspace(0.15, 0.95, n, dtype=np.float32)
-        u1, v1 = np.meshgrid(grid1, grid1)
-        u2, v2 = np.meshgrid(grid2, grid2)
-        pts1 = np.stack([u1.reshape(-1), v1.reshape(-1)], axis=-1)
-        pts2 = np.stack([u2.reshape(-1), v2.reshape(-1)], axis=-1)
-        return np.concatenate([pts1, pts2], axis=0)
-
-    def _sample_track_points(self, tracks, num_points):
-        """
-        Args:
-            tracks: (T, N, Dp)
-        Returns:
-            sampled tracks: (T, num_points, Dp)
-        """
-        t, n, _ = tracks.shape
-        if n == num_points:
-            return tracks
-        if n < num_points:
-            repeat = int(np.ceil(num_points / n))
-            idx = np.tile(np.arange(n, dtype=np.int64), repeat)[:num_points]
-            return tracks[:, idx]
-
-        if self.traj_sampling == "grid":
-            ref = self._reference_double_grid(num_points)
-            if ref is not None:
-                first_points = tracks[0, :, :2].copy()
-                # If tracks are pixel coordinates, convert to roughly [0, 1] for grid matching.
-                if np.max(np.abs(first_points)) > 1.5:
-                    denom = np.maximum(np.max(first_points, axis=0, keepdims=True), 1e-6)
-                    first_points = first_points / denom
-                dist = np.linalg.norm(first_points[:, None, :] - ref[None, :, :], axis=-1)
-                nearest_idx = np.argmin(dist, axis=0).astype(np.int64)
-                return tracks[:, nearest_idx]
-
-        idx = np.linspace(0, n - 1, num_points, dtype=np.int64)
-        return tracks[:, idx]
 
     def get_sequence_from_demo(self, demo_id, index_in_demo, keys, num_frames_to_stack=0, seq_length=1):
         """

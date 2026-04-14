@@ -1,0 +1,54 @@
+defaults:
+  - task: metaworld_ml45
+  - algo: quest
+  - _self_
+
+analysis:
+  use_tqdm: true
+  barcode:
+    enabled: true
+    task_index: null
+    demo_index: null
+    select_longest_demo: true
+    window_stride: 1
+    max_windows: 200
+    batch_size: 256
+  prior:
+    enabled: true
+    max_batches: 100
+    sampling: greedy
+  ablations:
+    enabled: true
+    coarsen_schemes:
+      fsq_4333: [4, 3, 3, 3]
+      fsq_2222: [2, 2, 2, 2]
+    hybrid_prefix_lengths: [0, 2, 4, 6, 8]
+
+training:
+  load_obs: true
+  n_epochs: 1
+
+rollout:
+  rollouts_per_env: 1
+  num_parallel_envs: 1
+  max_episode_length: 600
+
+analysis_dataloader:
+  _target_: torch.utils.data.DataLoader
+  batch_size: 64
+  shuffle: false
+  num_workers: 4
+  persistent_workers: false
+  pin_memory: true
+  multiprocessing_context: null
+
+exp_name: debug
+variant_name: null
+seed: 10000
+device: cuda:0
+stage: 1
+output_prefix: ./experiments
+data_prefix: ./data
+make_unique_experiment_dir: false
+
+checkpoint_path: null
